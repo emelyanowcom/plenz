@@ -270,7 +270,8 @@ export default function Home() {
       }),
     );
     const newQs: Question[] = [];
-    const openPatterns = new Set(questions.map((q) => q.pattern));
+    const { data: openQs } = await supabase.from("questions").select("pattern").eq("status", "open");
+    const openPatterns = new Set((openQs || []).map((q: { pattern: string }) => q.pattern));
     for (const r of results.flat()) {
       const g = groups.get(r.key);
       if (!g || !CATEGORY_NAMES.includes(r.category)) continue;
