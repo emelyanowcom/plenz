@@ -309,6 +309,19 @@ export default function Home() {
     return all;
   }
 
+  async function runFilesFresh(files: File[]) {
+    if (!uid) return;
+    setBusy(true);
+    try {
+      const inserted: Txn[] = [];
+      for (const f of files) inserted.push(...(await ingest(f)));
+      await categorize(inserted);
+      await loadAll();
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function runFiles(files: File[]) {
     if (!uid || !files.length) return;
     if (files.length > MAX_FILES) {
@@ -352,8 +365,16 @@ export default function Home() {
     const files = await Promise.all(
       DEMO_FILES.map(async (n) => new File([await (await fetch(`/demo/${n}`)).text()], n, { type: "text/csv" })),
     );
+    if (uid) {
+      // Demo always starts from a clean slate (memory/rules are kept) so numbers never double up.
+      await supabase.from("transactions").delete().eq("owner_id", uid);
+      await supabase.from("questions").delete().eq("owner_id", uid);
+      await supabase.from("uploads").delete().eq("owner_id", uid);
+      setTxns([]);
+      setQuestions([]);
+    }
     addLog("☕ Loading demo: Tugrin Coffee, Austin TX (Chase + Stripe + Square, Sep–Nov)");
-    await runFiles(files);
+    await runFilesFresh(files);
   }
 
   async function answer(q: Question, category: string, plGroup?: Group) {
