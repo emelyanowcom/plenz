@@ -382,11 +382,11 @@ export default function Home() {
   return (
     <main className="min-h-screen bg-[#f6f5f2] text-[#1c1b22] antialiased">
       <section className="relative overflow-hidden bg-[#0d0e1a] text-white">
-        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_80%_60%_at_70%_0%,rgba(129,120,255,0.35),transparent_60%),radial-gradient(ellipse_60%_50%_at_10%_100%,rgba(84,190,170,0.18),transparent_60%)]" />
+        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_80%_60%_at_70%_0%,rgba(30,120,255,0.42),transparent_60%),radial-gradient(ellipse_60%_50%_at_10%_100%,rgba(84,190,170,0.18),transparent_60%)]" />
         <nav className="relative mx-auto flex max-w-6xl items-center justify-between px-6 py-6">
           <div className="flex items-center gap-2.5">
-            <svg width="26" height="26" viewBox="0 0 64 64" aria-hidden><rect width="64" height="64" rx="16" fill="#fff" fillOpacity="0.08"/><rect x="15" y="36" width="8" height="14" rx="2" fill="#b9b3ff"/><rect x="28" y="26" width="8" height="24" rx="2" fill="#b9b3ff"/><rect x="41" y="16" width="8" height="34" rx="2" fill="#fff"/></svg>
-            <span className="text-[17px] font-medium tracking-tight"><span className="text-[#b9b3ff]">PL</span>enz</span>
+            <svg width="26" height="26" viewBox="0 0 64 64" aria-hidden><rect width="64" height="64" rx="16" fill="#fff" fillOpacity="0.08"/><rect x="15" y="36" width="8" height="14" rx="2" fill="#3d9bff"/><rect x="28" y="26" width="8" height="24" rx="2" fill="#3d9bff"/><rect x="41" y="16" width="8" height="34" rx="2" fill="#fff"/></svg>
+            <span className="text-[17px] font-medium tracking-tight"><span className="text-[#3d9bff]">PL</span>enz</span>
           </div>
           <span className="rounded-full border border-white/15 px-3 py-1 text-xs text-white/60">Built at Supabase Builder Day · Austin</span>
         </nav>
@@ -394,17 +394,17 @@ export default function Home() {
           <h1 className="max-w-4xl text-5xl font-light leading-[1.05] tracking-[-0.03em] sm:text-7xl">
             From financial mess
             <br />
-            <span className="text-[#b9b3ff]">to money you can take home.</span>
+            <span className="text-[#3d9bff]">to money you can take home.</span>
           </h1>
           <p className="mt-7 max-w-xl text-lg font-light leading-relaxed text-white/65">
             Drop in every statement and export you have. PLenz builds your P&amp;L, cleans up the chaos, and shows{" "}
-            <span className="font-normal text-[#b9b3ff]">how much your business can actually pay you</span> each month.
+            <span className="font-normal text-[#3d9bff]">how much your business can actually pay you</span> each month.
           </p>
           <div className="mt-10 flex flex-wrap items-center gap-3">
             <button
               onClick={loadDemo}
               disabled={!uid || busy}
-              className="rounded-full bg-white px-6 py-3 text-[15px] font-medium text-[#0d0e1a] transition hover:bg-[#e9e7ff] disabled:opacity-60"
+              className="rounded-full bg-white px-6 py-3 text-[15px] font-medium text-[#0d0e1a] transition hover:bg-[#dceaff] disabled:opacity-60"
             >
               {busy ? "Working…" : "Try with a demo coffee shop"}
             </button>
@@ -436,13 +436,13 @@ export default function Home() {
             onDragOver={(e) => { e.preventDefault(); setDrag(true); }}
             onDragLeave={() => setDrag(false)}
             onDrop={(e) => { e.preventDefault(); setDrag(false); runFiles([...e.dataTransfer.files]); }}
-            className={`rounded-3xl border border-dashed p-8 text-center text-sm text-zinc-500 ${drag ? "border-[#7c74ff] bg-[#f0eeff]" : "border-zinc-300 bg-white"}`}
+            className={`rounded-3xl border border-dashed p-8 text-center text-sm text-zinc-500 ${drag ? "border-[#3d9bff] bg-[#eaf3ff]" : "border-zinc-300 bg-white"}`}
           >
             Drag &amp; drop statements and exports here
           </div>
 
           {questions.length > 0 && (
-            <div className="rounded-3xl border border-[#d9d5ff] bg-[#f3f1ff] p-6">
+            <div className="rounded-3xl border border-[#c4dcff] bg-[#eaf3ff] p-6">
               <h2 className="font-medium tracking-tight">❓ Quick questions ({questions.length})</h2>
               <p className="text-xs text-zinc-600">Answer once, applied to every past and future transaction.</p>
               <div className="mt-3 space-y-4">
@@ -454,7 +454,7 @@ export default function Home() {
                     </p>
                     <div className="mt-2 flex flex-wrap gap-2">
                       {q.options.map((o) => (
-                        <button key={o} onClick={() => answer(q, o)} className="rounded-full bg-[#1c1b22] px-3 py-1 text-xs text-white transition hover:bg-[#5b52f0]">
+                        <button key={o} onClick={() => answer(q, o)} className="rounded-full bg-[#1c1b22] px-3 py-1 text-xs text-white transition hover:bg-[#1f6bff]">
                           {o}
                         </button>
                       ))}
@@ -542,7 +542,7 @@ export default function Home() {
                   <Row
                     label="💸 Available to pay yourself"
                     vals={(m) => net(m) + (pl.byCat.get("Loan payment")?.[m] || 0)}
-                    cls="bg-[#f3f1ff] text-base font-semibold text-[#3f37c9]"
+                    cls="bg-[#eaf3ff] text-base font-semibold text-[#0a58e6]"
                   />
                   {pl.byCat.has("Needs your answer") && (
                     <Row label="⚠️ Needs your answer (not in P&L yet)" vals={(m) => pl.byCat.get("Needs your answer")?.[m] || 0} cls="text-amber-700" />
