@@ -380,76 +380,91 @@ export default function Home() {
   const net = (m: string) => gross(m) + pl.sum(opex, m);
 
   return (
-    <main className="min-h-screen bg-stone-50 text-zinc-900">
-      <section className="mx-auto max-w-6xl px-6 pt-14 pb-8">
-        <div className="inline-block rounded-full bg-emerald-100 px-3 py-1 text-xs font-medium text-emerald-800">
-          Built at Supabase Builder Day · Austin
-        </div>
-        <h1 className="mt-4 text-5xl font-bold tracking-tight">
-          LedgerLens <span className="text-emerald-600">turns your messy exports into a P&amp;L.</span>
-        </h1>
-        <p className="mt-4 max-w-2xl text-lg text-zinc-600">
-          Drop bank statements, Stripe, Square or any spreadsheet. AI figures out the columns, removes double-counted payouts,
-          asks you only what it can&apos;t guess, and <b>remembers your answers</b> so next month is fully automatic.
-        </p>
-        <div className="mt-8 flex flex-wrap gap-3">
-          <button
-            onClick={loadDemo}
-            disabled={!uid || busy}
-            className="rounded-xl bg-zinc-900 px-5 py-3 font-semibold text-white shadow hover:bg-zinc-700 disabled:opacity-50"
-          >
-            {busy ? "Working…" : "☕ Try with a demo coffee shop"}
-          </button>
-          <label className="cursor-pointer rounded-xl border border-zinc-300 bg-white px-5 py-3 font-semibold hover:bg-zinc-100">
-            Upload your files (CSV, XLSX)
-            <input type="file" multiple accept=".csv,.xlsx,.xls" className="hidden" onChange={(e) => runFiles([...(e.target.files || [])])} />
-          </label>
-          {txns.length > 0 && (
-            <button onClick={clearData} disabled={busy} className="rounded-xl px-4 py-3 text-sm text-zinc-500 hover:text-zinc-900">
-              Clear data (keep memory)
+    <main className="min-h-screen bg-[#f6f5f2] text-[#1c1b22] antialiased">
+      <section className="relative overflow-hidden bg-[#0d0e1a] text-white">
+        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_80%_60%_at_70%_0%,rgba(129,120,255,0.35),transparent_60%),radial-gradient(ellipse_60%_50%_at_10%_100%,rgba(84,190,170,0.18),transparent_60%)]" />
+        <nav className="relative mx-auto flex max-w-6xl items-center justify-between px-6 py-6">
+          <div className="flex items-center gap-2.5">
+            <svg width="26" height="26" viewBox="0 0 64 64" aria-hidden><rect width="64" height="64" rx="16" fill="#fff" fillOpacity="0.08"/><rect x="15" y="36" width="8" height="14" rx="2" fill="#b9b3ff"/><rect x="28" y="26" width="8" height="24" rx="2" fill="#b9b3ff"/><rect x="41" y="16" width="8" height="34" rx="2" fill="#fff"/></svg>
+            <span className="text-[15px] font-medium tracking-tight">LedgerLens</span>
+          </div>
+          <span className="rounded-full border border-white/15 px-3 py-1 text-xs text-white/60">Built at Supabase Builder Day · Austin</span>
+        </nav>
+        <div className="relative mx-auto max-w-6xl px-6 pt-16 pb-24">
+          <h1 className="max-w-4xl text-5xl font-light leading-[1.05] tracking-[-0.03em] sm:text-7xl">
+            Your messy exports,
+            <br />
+            <span className="text-[#b9b3ff]">a clean P&amp;L.</span>
+          </h1>
+          <p className="mt-7 max-w-xl text-lg font-light leading-relaxed text-white/65">
+            Drop bank statements, Stripe, Square or any spreadsheet. AI maps the columns, removes double-counted payouts,
+            asks only what it can&apos;t guess, and <span className="text-white">remembers your answers</span> so next month runs itself.
+          </p>
+          <div className="mt-10 flex flex-wrap items-center gap-3">
+            <button
+              onClick={loadDemo}
+              disabled={!uid || busy}
+              className="rounded-full bg-white px-6 py-3 text-[15px] font-medium text-[#0d0e1a] transition hover:bg-[#e9e7ff] disabled:opacity-60"
+            >
+              {busy ? "Working…" : "Try with a demo coffee shop"}
             </button>
+            <label className="cursor-pointer rounded-full border border-white/20 px-6 py-3 text-[15px] font-medium text-white transition hover:bg-white/10">
+              Upload CSV or XLSX
+              <input type="file" multiple accept=".csv,.xlsx,.xls" className="hidden" onChange={(e) => runFiles([...(e.target.files || [])])} />
+            </label>
+            {txns.length > 0 && (
+              <button onClick={clearData} disabled={busy} className="px-3 py-3 text-sm text-white/50 transition hover:text-white">
+                Clear data (keep memory)
+              </button>
+            )}
+          </div>
+          <div className="mt-14 flex flex-wrap gap-x-10 gap-y-3 text-sm text-white/45">
+            <span>✦ Any bank or processor format</span>
+            <span>✦ No double-counted payouts</span>
+            <span>✦ Learns your categories</span>
+          </div>
+          {authError && (
+            <p className="mt-6 rounded-xl bg-red-500/15 p-3 text-sm text-red-200">Auth error: {authError}</p>
           )}
         </div>
-        {authError && (
-          <p className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">Auth error: {authError}</p>
-        )}
       </section>
 
-      <section className="mx-auto grid max-w-6xl gap-6 px-6 pb-16 lg:grid-cols-3">
+
+      <section className="mx-auto -mt-10 grid max-w-6xl gap-5 px-6 pb-20 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-1">
           <div
             onDragOver={(e) => { e.preventDefault(); setDrag(true); }}
             onDragLeave={() => setDrag(false)}
             onDrop={(e) => { e.preventDefault(); setDrag(false); runFiles([...e.dataTransfer.files]); }}
-            className={`rounded-2xl border-2 border-dashed p-6 text-center text-sm ${drag ? "border-emerald-500 bg-emerald-50" : "border-zinc-300 bg-white"}`}
+            className={`rounded-3xl border border-dashed p-8 text-center text-sm text-zinc-500 ${drag ? "border-[#7c74ff] bg-[#f0eeff]" : "border-zinc-300 bg-white"}`}
           >
             Drag &amp; drop statements and exports here
           </div>
 
           {questions.length > 0 && (
-            <div className="rounded-2xl border border-amber-300 bg-amber-50 p-5">
-              <h2 className="font-semibold">❓ Quick questions ({questions.length})</h2>
+            <div className="rounded-3xl border border-[#d9d5ff] bg-[#f3f1ff] p-6">
+              <h2 className="font-medium tracking-tight">❓ Quick questions ({questions.length})</h2>
               <p className="text-xs text-zinc-600">Answer once, applied to every past and future transaction.</p>
               <div className="mt-3 space-y-4">
                 {questions.map((q) => (
-                  <div key={q.id} className="rounded-xl bg-white p-3 shadow-sm">
+                  <div key={q.id} className="rounded-2xl bg-white p-4 shadow-[0_1px_2px_rgba(0,0,0,0.05)]">
                     <p className="text-sm">{q.question}</p>
                     <p className="mt-1 text-xs text-zinc-500">
                       {q.txn_count} txns · {fmt(Number(q.total))} · <span className="font-mono">{q.context?.slice(0, 40)}</span>
                     </p>
                     <div className="mt-2 flex flex-wrap gap-2">
                       {q.options.map((o) => (
-                        <button key={o} onClick={() => answer(q, o)} className="rounded-lg bg-zinc-900 px-2.5 py-1 text-xs text-white hover:bg-emerald-600">
+                        <button key={o} onClick={() => answer(q, o)} className="rounded-full bg-[#1c1b22] px-3 py-1 text-xs text-white transition hover:bg-[#5b52f0]">
                           {o}
                         </button>
                       ))}
                       <select
                         defaultValue=""
                         onChange={(e) => e.target.value && answer(q, e.target.value)}
-                        className="rounded-lg border px-2 py-1 text-xs"
+                        className="rounded-full border border-zinc-200 bg-white px-3 py-1 text-xs text-zinc-600"
                       >
                         <option value="">Other…</option>
-                        {CATEGORY_NAMES.map((c) => <option key={c}>{c}</option>)}
+                        {CATEGORY_NAMES.filter((c) => !q.options.includes(c)).map((c) => <option key={c}>{c}</option>)}
                       </select>
                     </div>
                   </div>
@@ -458,8 +473,8 @@ export default function Home() {
             </div>
           )}
 
-          <div className="rounded-2xl bg-white p-5 shadow-sm">
-            <h2 className="font-semibold">🧠 Memory ({rules.length} rules)</h2>
+          <div className="rounded-3xl border border-black/[0.06] bg-white p-6 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
+            <h2 className="font-medium tracking-tight">🧠 Memory ({rules.length} rules)</h2>
             {rules.length === 0 ? (
               <p className="mt-2 text-xs text-zinc-500">Your answers become rules stored in Supabase.</p>
             ) : (
@@ -477,8 +492,8 @@ export default function Home() {
             )}
           </div>
 
-          <div className="rounded-2xl bg-zinc-900 p-5 font-mono text-xs text-zinc-100">
-            <h2 className="mb-2 font-sans font-semibold">Activity</h2>
+          <div className="rounded-3xl bg-[#0d0e1a] p-6 font-mono text-xs leading-relaxed text-white/80">
+            <h2 className="mb-3 font-sans text-sm font-medium text-white">Activity</h2>
             {log.length === 0 ? <p className="text-zinc-500">Waiting for files…</p> : log.map((l, i) => <p key={i} className="whitespace-pre-wrap">{l}</p>)}
           </div>
         </div>
@@ -491,15 +506,15 @@ export default function Home() {
               ["From memory", stats.memory],
               ["Need answer", stats.pending],
             ].map(([k, v]) => (
-              <div key={k as string} className="rounded-2xl bg-white p-4 shadow-sm">
+              <div key={k as string} className="rounded-3xl border border-black/[0.06] bg-white p-5 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
                 <div className="text-xs text-zinc-500">{k}</div>
-                <div className="text-2xl font-bold tabular-nums">{v}</div>
+                <div className="mt-1 text-3xl font-light tracking-tight tabular-nums">{v}</div>
               </div>
             ))}
           </div>
 
-          <div className="overflow-x-auto rounded-2xl bg-white p-5 shadow-sm">
-            <h2 className="mb-3 text-lg font-semibold">Profit &amp; Loss</h2>
+          <div className="overflow-x-auto rounded-3xl border border-black/[0.06] bg-white p-6 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
+            <h2 className="mb-4 text-2xl font-light tracking-tight">Profit &amp; Loss</h2>
             {pl.months.length === 0 ? (
               <p className="text-sm text-zinc-500">Load the demo or upload files to build your P&amp;L.</p>
             ) : (
@@ -535,7 +550,7 @@ export default function Home() {
           </div>
 
           {txns.length > 0 && (
-            <div className="rounded-2xl bg-white p-5 shadow-sm">
+            <div className="rounded-3xl border border-black/[0.06] bg-white p-6 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
               <button onClick={() => setShowTxns((s) => !s)} className="text-sm font-semibold">
                 {showTxns ? "▾" : "▸"} Transactions ({txns.length})
               </button>
