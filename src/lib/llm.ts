@@ -9,7 +9,7 @@ export async function llmJSON<T>(system: string, user: string): Promise<T> {
       Authorization: `Bearer ${key}`,
       "Content-Type": "application/json",
       "HTTP-Referer": "https://github.com/emelyanowcom/spbsaustin",
-      "X-Title": "LedgerLens",
+      "X-Title": "PLenz",
     },
     body: JSON.stringify({
       model: MODEL,

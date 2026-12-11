@@ -1,8 +1,8 @@
-# LedgerLens
+# PLenz
 
 **Turn messy bank statements and payment exports into a P&L.** Built at Supabase Builder Day, Austin.
 
-Drop in a bank statement CSV, a Stripe export, a Square sales summary or any spreadsheet. LedgerLens:
+Drop in a bank statement CSV, a Stripe export, a Square sales summary or any spreadsheet. PLenz:
 
 1. **Maps columns with AI**, so any bank or processor format works.
 2. **Prevents double counting**: processor payouts in the bank are treated as transfers, and processor fees become expenses.

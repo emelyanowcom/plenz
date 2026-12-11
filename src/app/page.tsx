@@ -386,19 +386,19 @@ export default function Home() {
         <nav className="relative mx-auto flex max-w-6xl items-center justify-between px-6 py-6">
           <div className="flex items-center gap-2.5">
             <svg width="26" height="26" viewBox="0 0 64 64" aria-hidden><rect width="64" height="64" rx="16" fill="#fff" fillOpacity="0.08"/><rect x="15" y="36" width="8" height="14" rx="2" fill="#b9b3ff"/><rect x="28" y="26" width="8" height="24" rx="2" fill="#b9b3ff"/><rect x="41" y="16" width="8" height="34" rx="2" fill="#fff"/></svg>
-            <span className="text-[15px] font-medium tracking-tight">LedgerLens</span>
+            <span className="text-[17px] font-medium tracking-tight"><span className="text-[#b9b3ff]">PL</span>enz</span>
           </div>
           <span className="rounded-full border border-white/15 px-3 py-1 text-xs text-white/60">Built at Supabase Builder Day · Austin</span>
         </nav>
         <div className="relative mx-auto max-w-6xl px-6 pt-16 pb-24">
           <h1 className="max-w-4xl text-5xl font-light leading-[1.05] tracking-[-0.03em] sm:text-7xl">
-            Your messy exports,
+            From financial mess
             <br />
-            <span className="text-[#b9b3ff]">a clean P&amp;L.</span>
+            <span className="text-[#b9b3ff]">to money you can take home.</span>
           </h1>
           <p className="mt-7 max-w-xl text-lg font-light leading-relaxed text-white/65">
-            Drop bank statements, Stripe, Square or any spreadsheet. AI maps the columns, removes double-counted payouts,
-            asks only what it can&apos;t guess, and <span className="text-white">remembers your answers</span> so next month runs itself.
+            Drop in every statement and export you have. PLenz builds your P&amp;L, cleans up the chaos, and shows{" "}
+            <span className="font-normal text-[#b9b3ff]">how much your business can actually pay you</span> each month.
           </p>
           <div className="mt-10 flex flex-wrap items-center gap-3">
             <button
@@ -419,9 +419,9 @@ export default function Home() {
             )}
           </div>
           <div className="mt-14 flex flex-wrap gap-x-10 gap-y-3 text-sm text-white/45">
-            <span>✦ Any bank or processor format</span>
+            <span>✦ Works with any bank or payment export</span>
             <span>✦ No double-counted payouts</span>
-            <span>✦ Learns your categories</span>
+            <span>✦ Learns your business</span>
           </div>
           {authError && (
             <p className="mt-6 rounded-xl bg-red-500/15 p-3 text-sm text-red-200">Auth error: {authError}</p>
@@ -539,6 +539,11 @@ export default function Home() {
                   <Row label="Operating expenses" vals={(m) => -pl.sum(opex, m)} cls="font-semibold" />
                   <Section group="OpEx" sign={-1} />
                   <Row label="Net income" vals={net} cls="border-t-2 border-zinc-900 text-base font-bold" />
+                  <Row
+                    label="💸 Available to pay yourself"
+                    vals={(m) => net(m) + (pl.byCat.get("Loan payment")?.[m] || 0)}
+                    cls="bg-[#f3f1ff] text-base font-semibold text-[#3f37c9]"
+                  />
                   {pl.byCat.has("Needs your answer") && (
                     <Row label="⚠️ Needs your answer (not in P&L yet)" vals={(m) => pl.byCat.get("Needs your answer")?.[m] || 0} cls="text-amber-700" />
                   )}

@@ -13,8 +13,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "LedgerLens: AI P&L from your bank & Stripe exports",
-  description: "Drop bank statements, Stripe and Square exports. AI categorizes, asks smart questions, remembers your answers, and builds your P&L.",
+  title: "PLenz: from financial mess to money you can take home",
+  description: "Drop in every statement and export you have. PLenz builds your P&L, cleans up the chaos, and shows how much your business can actually pay you each month.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
