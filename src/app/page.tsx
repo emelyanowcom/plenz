@@ -1,69 +1,563 @@
-import Image from "next/image";
+/* eslint-disable react-hooks/static-components */
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import Papa from "papaparse";
+import * as XLSX from "xlsx";
+import { supabase } from "@/lib/supabase";
+import { CATEGORIES, CATEGORY_NAMES, counterpartyKey, parseAmount, parseDate } from "@/lib/categories";
+
+type Txn = {
+  id: string;
+  owner_id?: string;
+  upload_id: string | null;
+  source: string;
+  txn_date: string;
+  description: string;
+  counterparty: string;
+  amount: number;
+  category: string | null;
+  confidence: number | null;
+  categorized_by: string | null;
+};
+type Rule = { id: string; pattern: string; category: string; created_at?: string };
+type Question = {
+  id: string;
+  pattern: string;
+  question: string;
+  options: string[];
+  context: string | null;
+  total: number | null;
+  txn_count: number | null;
+  status: string;
+};
+type Mapping = {
+  source_kind: string;
+  source_name: string;
+  date_col: string;
+  description_col: string | null;
+  amount_col: string;
+  fee_col: string | null;
+  invert_sign: boolean;
+  default_description: string;
+};
+
+const DEMO_FILES = ["chase_checking_sep_nov.csv", "stripe_payments_export.csv", "square_sales_summary.csv"];
+const fmt = (n: number) =>
+  (n < 0 ? "-$" : "$") + Math.abs(n).toLocaleString("en-US", { maximumFractionDigits: 0 });
+
+function heuristicMapping(headers: string[], fileName: string): Mapping {
+  const find = (re: RegExp) => headers.find((h) => re.test(h)) || null;
+  return {
+    source_kind: /stripe|square|paypal|shopify/i.test(fileName) ? "processor" : "bank",
+    source_name: fileName.replace(/\.[^.]+$/, ""),
+    date_col: find(/date|created|posted/i) || headers[0],
+    description_col: find(/desc|detail|memo|name|payee/i),
+    amount_col: find(/^amount$|gross|amount|total/i) || headers[1],
+    fee_col: find(/fee/i),
+    invert_sign: false,
+    default_description: fileName,
+  };
+}
+
+async function parseFile(file: File): Promise<{ headers: string[]; rows: Record<string, unknown>[] }> {
+  if (/\.(xlsx|xls)$/i.test(file.name)) {
+    const wb = XLSX.read(await file.arrayBuffer());
+    const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(wb.Sheets[wb.SheetNames[0]], { defval: "" });
+    return { headers: Object.keys(rows[0] || {}), rows };
+  }
+  const text = await file.text();
+  const res = Papa.parse<Record<string, unknown>>(text, { header: true, skipEmptyLines: true });
+  return { headers: res.meta.fields || [], rows: res.data };
+}
 
 export default function Home() {
+  const [uid, setUid] = useState<string | null>(null);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [txns, setTxns] = useState<Txn[]>([]);
+  const [rules, setRules] = useState<Rule[]>([]);
+  const [questions, setQuestions] = useState<Question[]>([]);
+  const [log, setLog] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [showTxns, setShowTxns] = useState(false);
+  const [drag, setDrag] = useState(false);
+
+  const addLog = (s: string) => setLog((l) => [...l.slice(-40), s]);
+
+  const loadAll = useCallback(async () => {
+    const [t, r, q] = await Promise.all([
+      supabase.from("transactions").select("*").order("txn_date").limit(5000),
+      supabase.from("rules").select("*").order("created_at", { ascending: false }),
+      supabase.from("questions").select("*").eq("status", "open").order("total"),
+    ]);
+    setTxns((t.data as Txn[]) || []);
+    setRules((r.data as Rule[]) || []);
+    setQuestions((q.data as Question[]) || []);
+  }, []);
+
+  useEffect(() => {
+    (async () => {
+      let { data } = await supabase.auth.getSession();
+      if (!data.session) {
+        const res = await supabase.auth.signInAnonymously();
+        if (res.error) {
+          setAuthError(res.error.message);
+          return;
+        }
+        data = { session: res.data.session };
+      }
+      setUid(data.session!.user.id);
+      await loadAll();
+    })();
+  }, [loadAll]);
+
+  async function ingest(file: File): Promise<Txn[]> {
+    addLog(`📄 Reading ${file.name}…`);
+    const { headers, rows } = await parseFile(file);
+    addLog(`   ${rows.length} rows, columns: ${headers.join(", ")}`);
+    const path = `${uid}/${Date.now()}-${file.name}`;
+    await supabase.storage.from("uploads").upload(path, file);
+
+    let mapping: Mapping;
+    try {
+      const res = await fetch("/api/map", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ fileName: file.name, headers, rows: rows.slice(0, 5) }),
+      });
+      const j = await res.json();
+      if (!res.ok) throw new Error(j.error);
+      mapping = j.mapping;
+      addLog(`🤖 Detected "${mapping.source_name}" (${mapping.source_kind}): date=${mapping.date_col}, amount=${mapping.amount_col}${mapping.fee_col ? ", fee=" + mapping.fee_col : ""}`);
+    } catch (e) {
+      mapping = heuristicMapping(headers, file.name);
+      addLog(`⚠️ AI mapping failed, using heuristics (${String(e).slice(0, 80)})`);
+    }
+
+    const uploadId = crypto.randomUUID();
+    await supabase.from("uploads").insert({
+      id: uploadId,
+      file_name: file.name,
+      storage_path: path,
+      source_type: mapping.source_kind,
+      row_count: rows.length,
+      mapping,
+    });
+
+    const out: Txn[] = [];
+    for (const r of rows) {
+      const date = parseDate(r[mapping.date_col]);
+      let amt = parseAmount(r[mapping.amount_col]);
+      if (!date || amt == null || amt === 0) continue;
+      if (mapping.invert_sign) amt = -amt;
+      const desc = String((mapping.description_col && r[mapping.description_col]) || mapping.default_description || mapping.source_name);
+      const description = mapping.source_kind === "bank" ? desc : `${mapping.source_name}: ${desc}`;
+      out.push({
+        id: crypto.randomUUID(),
+        upload_id: uploadId,
+        source: mapping.source_name,
+        txn_date: date,
+        description,
+        counterparty: counterpartyKey(description),
+        amount: amt,
+        category: null,
+        confidence: null,
+        categorized_by: null,
+      });
+      if (mapping.fee_col) {
+        const fee = parseAmount(r[mapping.fee_col]);
+        if (fee) {
+          out.push({
+            id: crypto.randomUUID(),
+            upload_id: uploadId,
+            source: mapping.source_name,
+            txn_date: date,
+            description: `${mapping.source_name} processing fee`,
+            counterparty: counterpartyKey(`${mapping.source_name} processing fee`),
+            amount: -Math.abs(fee),
+            category: "Payment processing fees",
+            confidence: 1,
+            categorized_by: "system",
+          });
+        }
+      }
+    }
+    for (let i = 0; i < out.length; i += 500) {
+      const { error } = await supabase.from("transactions").insert(out.slice(i, i + 500));
+      if (error) addLog(`❌ DB insert: ${error.message}`);
+    }
+    addLog(`✅ Saved ${out.length} transactions from ${mapping.source_name}`);
+    return out;
+  }
+
+  async function categorize(all: Txn[]) {
+    const pending = all.filter((t) => !t.category);
+    if (!pending.length) return all;
+    const ruleMap = new Map(rules.map((r) => [r.pattern, r.category]));
+    const { data: freshRules } = await supabase.from("rules").select("*");
+    (freshRules || []).forEach((r: Rule) => ruleMap.set(r.pattern, r.category));
+
+    let memoryHits = 0;
+    for (const t of pending) {
+      const c = ruleMap.get(t.counterparty);
+      if (c) {
+        t.category = c;
+        t.confidence = 1;
+        t.categorized_by = "memory";
+        memoryHits++;
+      }
+    }
+    if (memoryHits) addLog(`🧠 ${memoryHits} transactions categorized from memory (your earlier answers)`);
+
+    const rest = pending.filter((t) => !t.category);
+    const groups = new Map<string, { key: string; sample: string; count: number; total: number; source: string; ids: string[] }>();
+    for (const t of rest) {
+      const g = groups.get(t.counterparty) || { key: t.counterparty, sample: t.description, count: 0, total: 0, source: t.source, ids: [] };
+      g.count++;
+      g.total = Math.round((g.total + Number(t.amount)) * 100) / 100;
+      g.ids.push(t.id);
+      groups.set(t.counterparty, g);
+    }
+    const list = [...groups.values()];
+    if (list.length) addLog(`🤖 Asking AI to categorize ${rest.length} transactions in ${list.length} counterparty groups…`);
+    const sources = [...new Set(all.map((t) => t.source))];
+    const chunks: (typeof list)[] = [];
+    for (let i = 0; i < list.length; i += 30) chunks.push(list.slice(i, i + 30));
+    const results = await Promise.all(
+      chunks.map(async (c) => {
+        try {
+          const res = await fetch("/api/categorize", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ groups: c.map(({ ids: _ids, ...g }) => g), sources }),
+          });
+          const j = await res.json();
+          if (!res.ok) throw new Error(j.error);
+          return j.results as { key: string; category: string; confidence: number; question?: string; options?: string[]; why?: string }[];
+        } catch (e) {
+          addLog(`❌ AI categorize failed: ${String(e).slice(0, 120)}`);
+          return [];
+        }
+      }),
+    );
+    const newQs: Question[] = [];
+    const openPatterns = new Set(questions.map((q) => q.pattern));
+    for (const r of results.flat()) {
+      const g = groups.get(r.key);
+      if (!g || !CATEGORY_NAMES.includes(r.category)) continue;
+      const confident = r.confidence >= 0.75;
+      for (const t of rest) {
+        if (t.counterparty !== r.key) continue;
+        t.confidence = r.confidence;
+        if (confident) {
+          t.category = r.category;
+          t.categorized_by = "ai";
+        }
+      }
+      if (!confident && !openPatterns.has(r.key)) {
+        openPatterns.add(r.key);
+        const opts = (r.options || []).filter((o) => CATEGORY_NAMES.includes(o));
+        newQs.push({
+          id: crypto.randomUUID(),
+          pattern: r.key,
+          question: r.question || `What is "${g.sample}"?`,
+          options: opts.length ? opts : [r.category],
+          context: g.sample,
+          total: g.total,
+          txn_count: g.count,
+          status: "open",
+        });
+      }
+    }
+    for (let i = 0; i < pending.length; i += 500) {
+      await supabase.from("transactions").upsert(pending.slice(i, i + 500));
+    }
+    if (newQs.length) {
+      await supabase.from("questions").insert(newQs);
+      addLog(`❓ ${newQs.length} things I couldn't decide on my own. Answer below and I'll remember.`);
+    }
+    addLog("📊 P&L updated");
+    return all;
+  }
+
+  async function runFiles(files: File[]) {
+    if (!uid || !files.length) return;
+    setBusy(true);
+    try {
+      const inserted: Txn[] = [];
+      for (const f of files) inserted.push(...(await ingest(f)));
+      const existing = txns;
+      await categorize([...existing, ...inserted]);
+      await loadAll();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function loadDemo() {
+    const files = await Promise.all(
+      DEMO_FILES.map(async (n) => new File([await (await fetch(`/demo/${n}`)).text()], n, { type: "text/csv" })),
+    );
+    addLog("☕ Loading demo: Tugrin Coffee, Austin TX (Chase + Stripe + Square, Sep–Nov)");
+    await runFiles(files);
+  }
+
+  async function answer(q: Question, category: string) {
+    setQuestions((qs) => qs.filter((x) => x.id !== q.id));
+    await supabase.from("rules").insert({ pattern: q.pattern, category, note: q.context });
+    await supabase.from("questions").update({ status: "answered", answer: category }).eq("id", q.id);
+    await supabase
+      .from("transactions")
+      .update({ category, categorized_by: "memory", confidence: 1 })
+      .eq("counterparty", q.pattern);
+    addLog(`🧠 Remembered: "${q.pattern}" → ${category}`);
+    await loadAll();
+  }
+
+  async function forgetRule(r: Rule) {
+    await supabase.from("rules").delete().eq("id", r.id);
+    await loadAll();
+  }
+
+  async function clearData() {
+    if (!uid) return;
+    setBusy(true);
+    await supabase.from("transactions").delete().eq("owner_id", uid);
+    await supabase.from("questions").delete().eq("owner_id", uid);
+    await supabase.from("uploads").delete().eq("owner_id", uid);
+    addLog("🧹 Cleared transactions. Memory (rules) kept: re-upload to see it in action.");
+    await loadAll();
+    setBusy(false);
+  }
+
+  const pl = useMemo(() => {
+    const months = [...new Set(txns.map((t) => t.txn_date.slice(0, 7)))].sort();
+    const byCat = new Map<string, Record<string, number>>();
+    for (const t of txns) {
+      const cat = t.category || "Needs your answer";
+      const m = t.txn_date.slice(0, 7);
+      const row = byCat.get(cat) || {};
+      row[m] = (row[m] || 0) + Number(t.amount);
+      byCat.set(cat, row);
+    }
+    const sum = (cats: string[], m: string) => cats.reduce((s, c) => s + (byCat.get(c)?.[m] || 0), 0);
+    const catsOf = (g: string) => CATEGORIES.filter((c) => c.group === g && byCat.has(c.name)).map((c) => c.name);
+    return { months, byCat, sum, catsOf };
+  }, [txns]);
+
+  const stats = useMemo(() => {
+    const by = (k: string) => txns.filter((t) => t.categorized_by === k).length;
+    return { total: txns.length, ai: by("ai"), memory: by("memory"), system: by("system"), pending: txns.filter((t) => !t.category).length };
+  }, [txns]);
+
+  const Row = ({ label, vals, cls = "" }: { label: string; vals: (m: string) => number; cls?: string }) => {
+    const total = pl.months.reduce((s, m) => s + vals(m), 0);
+    return (
+      <tr className={cls}>
+        <td className="py-1.5 pr-4">{label}</td>
+        {pl.months.map((m) => (
+          <td key={m} className="py-1.5 px-3 text-right tabular-nums">{fmt(vals(m))}</td>
+        ))}
+        <td className="py-1.5 pl-3 text-right tabular-nums font-semibold">{fmt(total)}</td>
+      </tr>
+    );
+  };
+  const Section = ({ group, sign = 1 }: { group: string; sign?: number }) => (
+    <>
+      {pl.catsOf(group).map((c) => (
+        <Row key={c} label={`   ${c}`} vals={(m) => sign * (pl.byCat.get(c)?.[m] || 0)} cls="text-zinc-600" />
+      ))}
+    </>
+  );
+
+  const rev = pl.catsOf("Revenue"), cogs = pl.catsOf("COGS"), opex = pl.catsOf("OpEx");
+  const gross = (m: string) => pl.sum(rev, m) + pl.sum(cogs, m);
+  const net = (m: string) => gross(m) + pl.sum(opex, m);
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
+    <main className="min-h-screen bg-stone-50 text-zinc-900">
+      <section className="mx-auto max-w-6xl px-6 pt-14 pb-8">
+        <div className="inline-block rounded-full bg-emerald-100 px-3 py-1 text-xs font-medium text-emerald-800">
+          Built at Supabase Builder Day · Austin
+        </div>
+        <h1 className="mt-4 text-5xl font-bold tracking-tight">
+          LedgerLens <span className="text-emerald-600">turns your messy exports into a P&amp;L.</span>
+        </h1>
+        <p className="mt-4 max-w-2xl text-lg text-zinc-600">
+          Drop bank statements, Stripe, Square or any spreadsheet. AI figures out the columns, removes double-counted payouts,
+          asks you only what it can&apos;t guess, and <b>remembers your answers</b> so next month is fully automatic.
+        </p>
+        <div className="mt-8 flex flex-wrap gap-3">
+          <button
+            onClick={loadDemo}
+            disabled={!uid || busy}
+            className="rounded-xl bg-zinc-900 px-5 py-3 font-semibold text-white shadow hover:bg-zinc-700 disabled:opacity-50"
+          >
+            {busy ? "Working…" : "☕ Try with a demo coffee shop"}
+          </button>
+          <label className="cursor-pointer rounded-xl border border-zinc-300 bg-white px-5 py-3 font-semibold hover:bg-zinc-100">
+            Upload your files (CSV, XLSX)
+            <input type="file" multiple accept=".csv,.xlsx,.xls" className="hidden" onChange={(e) => runFiles([...(e.target.files || [])])} />
+          </label>
+          {txns.length > 0 && (
+            <button onClick={clearData} disabled={busy} className="rounded-xl px-4 py-3 text-sm text-zinc-500 hover:text-zinc-900">
+              Clear data (keep memory)
+            </button>
+          )}
+        </div>
+        {authError && (
+          <p className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">Auth error: {authError}</p>
+        )}
+      </section>
+
+      <section className="mx-auto grid max-w-6xl gap-6 px-6 pb-16 lg:grid-cols-3">
+        <div className="space-y-6 lg:col-span-1">
+          <div
+            onDragOver={(e) => { e.preventDefault(); setDrag(true); }}
+            onDragLeave={() => setDrag(false)}
+            onDrop={(e) => { e.preventDefault(); setDrag(false); runFiles([...e.dataTransfer.files]); }}
+            className={`rounded-2xl border-2 border-dashed p-6 text-center text-sm ${drag ? "border-emerald-500 bg-emerald-50" : "border-zinc-300 bg-white"}`}
+          >
+            Drag &amp; drop statements and exports here
+          </div>
+
+          {questions.length > 0 && (
+            <div className="rounded-2xl border border-amber-300 bg-amber-50 p-5">
+              <h2 className="font-semibold">❓ Quick questions ({questions.length})</h2>
+              <p className="text-xs text-zinc-600">Answer once, applied to every past and future transaction.</p>
+              <div className="mt-3 space-y-4">
+                {questions.map((q) => (
+                  <div key={q.id} className="rounded-xl bg-white p-3 shadow-sm">
+                    <p className="text-sm">{q.question}</p>
+                    <p className="mt-1 text-xs text-zinc-500">
+                      {q.txn_count} txns · {fmt(Number(q.total))} · <span className="font-mono">{q.context?.slice(0, 40)}</span>
+                    </p>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {q.options.map((o) => (
+                        <button key={o} onClick={() => answer(q, o)} className="rounded-lg bg-zinc-900 px-2.5 py-1 text-xs text-white hover:bg-emerald-600">
+                          {o}
+                        </button>
+                      ))}
+                      <select
+                        defaultValue=""
+                        onChange={(e) => e.target.value && answer(q, e.target.value)}
+                        className="rounded-lg border px-2 py-1 text-xs"
+                      >
+                        <option value="">Other…</option>
+                        {CATEGORY_NAMES.map((c) => <option key={c}>{c}</option>)}
+                      </select>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="rounded-2xl bg-white p-5 shadow-sm">
+            <h2 className="font-semibold">🧠 Memory ({rules.length} rules)</h2>
+            {rules.length === 0 ? (
+              <p className="mt-2 text-xs text-zinc-500">Your answers become rules stored in Supabase.</p>
+            ) : (
+              <ul className="mt-2 space-y-1 text-xs">
+                {rules.map((r) => (
+                  <li key={r.id} className="flex justify-between gap-2">
+                    <span className="font-mono text-zinc-600">{r.pattern}</span>
+                    <span className="whitespace-nowrap">
+                      → {r.category}{" "}
+                      <button onClick={() => forgetRule(r)} className="text-zinc-400 hover:text-red-600">×</button>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          <div className="rounded-2xl bg-zinc-900 p-5 font-mono text-xs text-zinc-100">
+            <h2 className="mb-2 font-sans font-semibold">Activity</h2>
+            {log.length === 0 ? <p className="text-zinc-500">Waiting for files…</p> : log.map((l, i) => <p key={i} className="whitespace-pre-wrap">{l}</p>)}
+          </div>
+        </div>
+
+        <div className="space-y-6 lg:col-span-2">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            {[
+              ["Transactions", stats.total],
+              ["By AI", stats.ai],
+              ["From memory", stats.memory],
+              ["Need answer", stats.pending],
+            ].map(([k, v]) => (
+              <div key={k as string} className="rounded-2xl bg-white p-4 shadow-sm">
+                <div className="text-xs text-zinc-500">{k}</div>
+                <div className="text-2xl font-bold tabular-nums">{v}</div>
+              </div>
+            ))}
+          </div>
+
+          <div className="overflow-x-auto rounded-2xl bg-white p-5 shadow-sm">
+            <h2 className="mb-3 text-lg font-semibold">Profit &amp; Loss</h2>
+            {pl.months.length === 0 ? (
+              <p className="text-sm text-zinc-500">Load the demo or upload files to build your P&amp;L.</p>
+            ) : (
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b text-xs text-zinc-500">
+                    <th className="py-2 text-left font-medium"></th>
+                    {pl.months.map((m) => (
+                      <th key={m} className="px-3 text-right font-medium">
+                        {new Date(m + "-01T12:00").toLocaleString("en-US", { month: "short", year: "numeric" })}
+                      </th>
+                    ))}
+                    <th className="pl-3 text-right font-medium">Total</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <Row label="Revenue" vals={(m) => pl.sum(rev, m)} cls="font-semibold" />
+                  <Section group="Revenue" />
+                  <Row label="Cost of goods sold" vals={(m) => -pl.sum(cogs, m)} cls="font-semibold" />
+                  <Section group="COGS" sign={-1} />
+                  <Row label="Gross profit" vals={gross} cls="border-t font-bold" />
+                  <Row label="Operating expenses" vals={(m) => -pl.sum(opex, m)} cls="font-semibold" />
+                  <Section group="OpEx" sign={-1} />
+                  <Row label="Net income" vals={net} cls="border-t-2 border-zinc-900 text-base font-bold" />
+                  {pl.byCat.has("Needs your answer") && (
+                    <Row label="⚠️ Needs your answer (not in P&L yet)" vals={(m) => pl.byCat.get("Needs your answer")?.[m] || 0} cls="text-amber-700" />
+                  )}
+                  <tr><td className="pt-4 text-xs text-zinc-400" colSpan={pl.months.length + 2}>Excluded from P&amp;L (balance sheet / double-count protection)</td></tr>
+                  <Section group="Excluded" />
+                </tbody>
+              </table>
+            )}
+          </div>
+
+          {txns.length > 0 && (
+            <div className="rounded-2xl bg-white p-5 shadow-sm">
+              <button onClick={() => setShowTxns((s) => !s)} className="text-sm font-semibold">
+                {showTxns ? "▾" : "▸"} Transactions ({txns.length})
+              </button>
+              {showTxns && (
+                <div className="mt-3 max-h-[480px] overflow-auto">
+                  <table className="w-full text-xs">
+                    <tbody>
+                      {txns.slice(0, 600).map((t) => (
+                        <tr key={t.id} className="border-b">
+                          <td className="py-1 pr-2 whitespace-nowrap">{t.txn_date}</td>
+                          <td className="py-1 pr-2">{t.description}</td>
+                          <td className="py-1 pr-2 text-right tabular-nums">{fmt(Number(t.amount))}</td>
+                          <td className="py-1 pr-2">{t.category || "—"}</td>
+                          <td className="py-1 text-zinc-400">{t.categorized_by}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          )}
+          <p className="text-xs text-zinc-400">
+            Data lives in Supabase (Postgres with row-level security, Storage for raw files, anonymous Auth per visitor).
           </p>
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
-    </div>
+      </section>
+    </main>
   );
 }
