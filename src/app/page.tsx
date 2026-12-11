@@ -1,7 +1,7 @@
 /* eslint-disable react-hooks/static-components */
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Papa from "papaparse";
 import * as XLSX from "xlsx";
 import { supabase } from "@/lib/supabase";
@@ -84,6 +84,10 @@ export default function Home() {
   const [busy, setBusy] = useState(false);
   const [showTxns, setShowTxns] = useState(false);
   const [drag, setDrag] = useState(false);
+  const [userEmail, setUserEmail] = useState<string | null>(null);
+  const [gate, setGate] = useState<null | "demo" | "upload">(null);
+  const [emailInput, setEmailInput] = useState("");
+  const fileRef = useRef<HTMLInputElement>(null);
 
   const addLog = (s: string) => setLog((l) => [...l.slice(-40), s]);
   const authHeaders = async () => {
@@ -119,6 +123,8 @@ export default function Home() {
         data = { session: res.data.session };
       }
       setUid(data.session!.user.id);
+      const { data: prof } = await supabase.from("profiles").select("email").maybeSingle();
+      setUserEmail(prof?.email || null);
       await loadAll();
     })();
   }, [loadAll]);
@@ -318,6 +324,27 @@ export default function Home() {
     }
   }
 
+  function startDemo() {
+    if (!userEmail) return setGate("demo");
+    loadDemo();
+  }
+  function startUpload() {
+    if (!userEmail) return setGate("upload");
+    fileRef.current?.click();
+  }
+  async function submitEmail(e: React.FormEvent) {
+    e.preventDefault();
+    const email = emailInput.trim().toLowerCase();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return;
+    const action = gate;
+    setGate(null);
+    if (action === "upload") fileRef.current?.click(); // keep the click gesture so the file picker opens
+    setUserEmail(email);
+    await supabase.from("profiles").upsert({ user_id: uid, email });
+    addLog(`👋 Workspace saved for ${email}`);
+    if (action === "demo") loadDemo();
+  }
+
   async function loadDemo() {
     const files = await Promise.all(
       DEMO_FILES.map(async (n) => new File([await (await fetch(`/demo/${n}`)).text()], n, { type: "text/csv" })),
@@ -407,7 +434,10 @@ export default function Home() {
             <svg width="26" height="26" viewBox="0 0 64 64" aria-hidden><rect width="64" height="64" rx="16" fill="#fff" fillOpacity="0.08"/><rect x="15" y="36" width="8" height="14" rx="2" fill="#3d9bff"/><rect x="28" y="26" width="8" height="24" rx="2" fill="#3d9bff"/><rect x="41" y="16" width="8" height="34" rx="2" fill="#fff"/></svg>
             <span className="text-[17px] font-medium tracking-tight"><span className="text-[#3d9bff]">PL</span>enz</span>
           </div>
-          <span className="rounded-full border border-white/15 px-3 py-1 text-xs text-white/60">Built at Supabase Builder Day · Austin</span>
+          <div className="flex items-center gap-3">
+            <span className="hidden rounded-full border border-white/15 px-3 py-1 text-xs text-white/60 md:inline">Built at Supabase Builder Day · Austin</span>
+            {userEmail && <span className="text-sm text-white/60">{userEmail}</span>}
+          </div>
         </nav>
         <div className="relative mx-auto max-w-6xl px-6 pt-16 pb-24">
           <h1 className="max-w-4xl text-5xl font-light leading-[1.05] tracking-[-0.03em] sm:text-7xl">
@@ -421,16 +451,30 @@ export default function Home() {
           </p>
           <div className="mt-10 flex flex-wrap items-center gap-3">
             <button
-              onClick={loadDemo}
+              onClick={startDemo}
               disabled={!uid || busy}
               className="rounded-full bg-white px-6 py-3 text-[15px] font-medium text-[#0d0e1a] transition hover:bg-[#dceaff] disabled:opacity-60"
             >
               {busy ? "Working…" : "Try with a demo coffee shop"}
             </button>
-            <label className="cursor-pointer rounded-full border border-white/20 px-6 py-3 text-[15px] font-medium text-white transition hover:bg-white/10">
+            <button
+              onClick={startUpload}
+              disabled={!uid || busy}
+              className="rounded-full border border-white/20 px-6 py-3 text-[15px] font-medium text-white transition hover:bg-white/10 disabled:opacity-60"
+            >
               Upload CSV or XLSX
-              <input type="file" multiple accept=".csv,.xlsx,.xls" className="hidden" onChange={(e) => runFiles([...(e.target.files || [])])} />
-            </label>
+            </button>
+            <input
+              ref={fileRef}
+              type="file"
+              multiple
+              accept=".csv,.xlsx,.xls"
+              className="hidden"
+              onChange={(e) => {
+                runFiles([...(e.target.files || [])]);
+                e.target.value = "";
+              }}
+            />
             {txns.length > 0 && (
               <button onClick={clearData} disabled={busy} className="px-3 py-3 text-sm text-white/50 transition hover:text-white">
                 Clear data (keep memory)
@@ -454,7 +498,7 @@ export default function Home() {
           <div
             onDragOver={(e) => { e.preventDefault(); setDrag(true); }}
             onDragLeave={() => setDrag(false)}
-            onDrop={(e) => { e.preventDefault(); setDrag(false); runFiles([...e.dataTransfer.files]); }}
+            onDrop={(e) => { e.preventDefault(); setDrag(false); if (!userEmail) return setGate("upload"); runFiles([...e.dataTransfer.files]); }}
             className={`rounded-3xl border border-dashed p-8 text-center text-sm text-zinc-500 ${drag ? "border-[#3d9bff] bg-[#eaf3ff]" : "border-zinc-300 bg-white"}`}
           >
             Drag &amp; drop statements and exports here<span className="mt-1 block text-xs text-zinc-400">Up to 5 files, 300 rows each</span>
@@ -602,6 +646,32 @@ export default function Home() {
           </p>
         </div>
       </section>
+      {gate && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-6 backdrop-blur-sm" onClick={() => setGate(null)}>
+          <form
+            onSubmit={submitEmail}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm rounded-3xl border border-white/10 bg-[#0d0e1a] p-7 text-white shadow-2xl"
+          >
+            <h3 className="text-2xl font-light tracking-tight">Where should we keep your P&amp;L?</h3>
+            <p className="mt-2 text-sm text-white/55">
+              Enter your email and PLenz saves your workspace, answers and memory to it. No password.
+            </p>
+            <input
+              type="email"
+              required
+              autoFocus
+              value={emailInput}
+              onChange={(e) => setEmailInput(e.target.value)}
+              placeholder="you@business.com"
+              className="mt-5 w-full rounded-full border border-white/15 bg-transparent px-5 py-3 text-white outline-none placeholder:text-white/30 focus:border-[#3d9bff]"
+            />
+            <button type="submit" className="mt-4 w-full rounded-full bg-[#3d9bff] py-3 font-medium text-white transition hover:bg-[#1f6bff]">
+              {gate === "demo" ? "Continue to demo" : "Choose files"}
+            </button>
+          </form>
+        </div>
+      )}
     </main>
   );
 }
