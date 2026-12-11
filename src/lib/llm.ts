@@ -1,4 +1,4 @@
-const MODEL = process.env.OPENROUTER_MODEL || "anthropic/claude-haiku-4.5";
+const MODEL = process.env.OPENROUTER_MODEL || "google/gemini-3.8-flash";
 
 export async function llmJSON<T>(system: string, user: string): Promise<T> {
   const key = process.env.OPENROUTER_API_KEY;
