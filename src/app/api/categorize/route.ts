@@ -22,7 +22,7 @@ Key bookkeeping rules:
 - Transfers to the owner's personal account = "Owner draw". Loan repayments = "Loan payment".
 - Payments to individuals via Zelle/Venmo/checks are ambiguous (contractor? employee? owner? loan?) -> low confidence.
 For each group return {"key","category","confidence":0..1,"why":"<=12 words"}.
-If confidence < 0.75 ALSO return "question": a short, friendly question to the owner in plain English mentioning the counterparty, cadence and amount, and "options": 3-4 likely categories from the allowed list.
+If confidence < 0.75 ALSO return "question": a short, friendly question to the owner in plain English mentioning the counterparty, cadence and amount, and "options": the 3 most likely categories from the allowed list, ordered from most to least likely (use what similar small businesses usually mean by such payments).
 Return JSON {"results":[...]} covering every key.`;
   const user = JSON.stringify(groups);
   try {

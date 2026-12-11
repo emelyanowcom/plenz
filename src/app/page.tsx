@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Papa from "papaparse";
 import * as XLSX from "xlsx";
 import { supabase } from "@/lib/supabase";
-import { CATEGORIES, CATEGORY_NAMES, counterpartyKey, parseAmount, parseDate } from "@/lib/categories";
+import { CATEGORIES, CATEGORY_NAMES, counterpartyKey, parseAmount, parseDate, type Group } from "@/lib/categories";
 
 type Txn = {
   id: string;
@@ -20,7 +20,7 @@ type Txn = {
   confidence: number | null;
   categorized_by: string | null;
 };
-type Rule = { id: string; pattern: string; category: string; created_at?: string };
+type Rule = { id: string; pattern: string; category: string; pl_group?: string | null; created_at?: string };
 type Question = {
   id: string;
   pattern: string;
@@ -88,6 +88,9 @@ export default function Home() {
   const [gate, setGate] = useState<null | "demo" | "upload">(null);
   const [emailInput, setEmailInput] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
+  const [customFor, setCustomFor] = useState<string | null>(null);
+  const [customName, setCustomName] = useState("");
+  const [customGroup, setCustomGroup] = useState<Group>("OpEx");
 
   const addLog = (s: string) => setLog((l) => [...l.slice(-40), s]);
   const authHeaders = async () => {
@@ -353,9 +356,10 @@ export default function Home() {
     await runFiles(files);
   }
 
-  async function answer(q: Question, category: string) {
+  async function answer(q: Question, category: string, plGroup?: Group) {
     setQuestions((qs) => qs.filter((x) => x.id !== q.id));
-    await supabase.from("rules").insert({ pattern: q.pattern, category, note: q.context });
+    setCustomFor(null);
+    await supabase.from("rules").insert({ pattern: q.pattern, category, note: q.context, pl_group: plGroup ?? null });
     await supabase.from("questions").update({ status: "answered", answer: category }).eq("id", q.id);
     await supabase
       .from("transactions")
@@ -392,9 +396,14 @@ export default function Home() {
       byCat.set(cat, row);
     }
     const sum = (cats: string[], m: string) => cats.reduce((s, c) => s + (byCat.get(c)?.[m] || 0), 0);
-    const catsOf = (g: string) => CATEGORIES.filter((c) => c.group === g && byCat.has(c.name)).map((c) => c.name);
+    const custom = new Map<string, string>();
+    rules.forEach((r) => r.pl_group && !CATEGORY_NAMES.includes(r.category) && custom.set(r.category, r.pl_group));
+    const catsOf = (g: string) => [
+      ...CATEGORIES.filter((c) => c.group === g && byCat.has(c.name)).map((c) => c.name),
+      ...[...custom].filter(([name, grp]) => grp === g && byCat.has(name)).map(([name]) => name),
+    ];
     return { months, byCat, sum, catsOf };
-  }, [txns]);
+  }, [txns, rules]);
 
   const stats = useMemo(() => {
     const by = (k: string) => txns.filter((t) => t.categorized_by === k).length;
@@ -522,14 +531,48 @@ export default function Home() {
                         </button>
                       ))}
                       <select
-                        defaultValue=""
-                        onChange={(e) => e.target.value && answer(q, e.target.value)}
+                        value=""
+                        onChange={(e) => {
+                          if (e.target.value === "__custom") {
+                            setCustomFor(q.id);
+                            setCustomName("");
+                          } else if (e.target.value) answer(q, e.target.value);
+                        }}
                         className="rounded-full border border-zinc-200 bg-white px-3 py-1 text-xs text-zinc-600"
                       >
                         <option value="">Other…</option>
                         {CATEGORY_NAMES.filter((c) => !q.options.includes(c)).map((c) => <option key={c}>{c}</option>)}
+                        <option value="__custom">✏️ Type your own…</option>
                       </select>
                     </div>
+                    {customFor === q.id && (
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          if (customName.trim()) answer(q, customName.trim(), customGroup);
+                        }}
+                        className="mt-2 flex flex-wrap gap-2"
+                      >
+                        <input
+                          autoFocus
+                          value={customName}
+                          onChange={(e) => setCustomName(e.target.value)}
+                          placeholder="e.g. Barista training"
+                          className="min-w-0 flex-1 rounded-full border border-zinc-200 px-3 py-1 text-xs outline-none focus:border-[#3d9bff]"
+                        />
+                        <select
+                          value={customGroup}
+                          onChange={(e) => setCustomGroup(e.target.value as Group)}
+                          className="rounded-full border border-zinc-200 bg-white px-2 py-1 text-xs text-zinc-600"
+                        >
+                          <option value="Revenue">Income</option>
+                          <option value="COGS">Cost of goods</option>
+                          <option value="OpEx">Operating expense</option>
+                          <option value="Excluded">Not in P&amp;L</option>
+                        </select>
+                        <button className="rounded-full bg-[#3d9bff] px-3 py-1 text-xs text-white">Save</button>
+                      </form>
+                    )}
                   </div>
                 ))}
               </div>
