@@ -430,7 +430,7 @@ export default function Home() {
       </section>
 
 
-      <section className="mx-auto -mt-10 grid max-w-6xl gap-5 px-6 pb-20 lg:grid-cols-3">
+      <section className="relative z-10 mx-auto -mt-12 grid max-w-6xl gap-5 px-6 pb-20 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-1">
           <div
             onDragOver={(e) => { e.preventDefault(); setDrag(true); }}
