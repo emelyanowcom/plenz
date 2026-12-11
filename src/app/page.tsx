@@ -42,6 +42,9 @@ type Mapping = {
   default_description: string;
 };
 
+const MAX_FILES = 5;
+const MAX_ROWS_PER_FILE = 300;
+const MAX_FILE_BYTES = 2 * 1024 * 1024;
 const DEMO_FILES = ["chase_checking_sep_nov.csv", "stripe_payments_export.csv", "square_sales_summary.csv"];
 const fmt = (n: number) =>
   (n < 0 ? "-$" : "$") + Math.abs(n).toLocaleString("en-US", { maximumFractionDigits: 0 });
@@ -122,7 +125,15 @@ export default function Home() {
 
   async function ingest(file: File): Promise<Txn[]> {
     addLog(`📄 Reading ${file.name}…`);
-    const { headers, rows } = await parseFile(file);
+    if (file.size > MAX_FILE_BYTES) {
+      addLog(`⛔ ${file.name} is over 2 MB, skipped (demo limit)`);
+      return [];
+    }
+    const parsed = await parseFile(file);
+    const headers = parsed.headers;
+    const rows = parsed.rows.slice(0, MAX_ROWS_PER_FILE);
+    if (parsed.rows.length > MAX_ROWS_PER_FILE)
+      addLog(`✂️ Demo limit: using first ${MAX_ROWS_PER_FILE} of ${parsed.rows.length} rows`);
     addLog(`   ${rows.length} rows, columns: ${headers.join(", ")}`);
     const path = `${uid}/${Date.now()}-${file.name}`;
     await supabase.storage.from("uploads").upload(path, file);
@@ -291,6 +302,10 @@ export default function Home() {
 
   async function runFiles(files: File[]) {
     if (!uid || !files.length) return;
+    if (files.length > MAX_FILES) {
+      addLog(`✂️ Demo limit: processing first ${MAX_FILES} of ${files.length} files`);
+      files = files.slice(0, MAX_FILES);
+    }
     setBusy(true);
     try {
       const inserted: Txn[] = [];
@@ -442,7 +457,7 @@ export default function Home() {
             onDrop={(e) => { e.preventDefault(); setDrag(false); runFiles([...e.dataTransfer.files]); }}
             className={`rounded-3xl border border-dashed p-8 text-center text-sm text-zinc-500 ${drag ? "border-[#3d9bff] bg-[#eaf3ff]" : "border-zinc-300 bg-white"}`}
           >
-            Drag &amp; drop statements and exports here
+            Drag &amp; drop statements and exports here<span className="mt-1 block text-xs text-zinc-400">Up to 5 files, 300 rows each</span>
           </div>
 
           {questions.length > 0 && (
