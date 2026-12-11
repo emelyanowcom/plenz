@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { llmJSON } from "@/lib/llm";
+import { guardQuota } from "@/lib/quota";
 
 export const maxDuration = 60;
 
@@ -15,6 +16,8 @@ export type Mapping = {
 };
 
 export async function POST(req: Request) {
+  const blocked = await guardQuota(req, "map");
+  if (blocked) return blocked;
   const { fileName, headers, rows } = await req.json();
   const system = `You map columns of financial exports (bank statements, Stripe/Square/PayPal/Shopify exports, spreadsheets) to a standard ledger.
 Return JSON: {"source_kind":"bank|processor|pos|other","source_name":"e.g. Chase checking / Stripe / Square","date_col":"<header>","description_col":"<header or null>","amount_col":"<header>","fee_col":"<header or null>","invert_sign":boolean,"default_description":"text used when description_col is null"}

@@ -83,6 +83,10 @@ export default function Home() {
   const [drag, setDrag] = useState(false);
 
   const addLog = (s: string) => setLog((l) => [...l.slice(-40), s]);
+  const authHeaders = async () => {
+    const { data } = await supabase.auth.getSession();
+    return { "Content-Type": "application/json", Authorization: `Bearer ${data.session?.access_token ?? ""}` };
+  };
 
   const loadAll = useCallback(async () => {
     const all: Txn[] = [];
@@ -127,7 +131,7 @@ export default function Home() {
     try {
       const res = await fetch("/api/map", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: await authHeaders(),
         body: JSON.stringify({ fileName: file.name, headers, rows: rows.slice(0, 5) }),
       });
       const j = await res.json();
@@ -233,7 +237,7 @@ export default function Home() {
         try {
           const res = await fetch("/api/categorize", {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: await authHeaders(),
             body: JSON.stringify({ groups: c.map(({ ids: _ids, ...g }) => g), sources }),
           });
           const j = await res.json();

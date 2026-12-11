@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { llmJSON } from "@/lib/llm";
+import { guardQuota } from "@/lib/quota";
 import { CATEGORY_NAMES } from "@/lib/categories";
 
 export const maxDuration = 60;
@@ -10,6 +11,8 @@ type Out = {
 };
 
 export async function POST(req: Request) {
+  const blocked = await guardQuota(req, "categorize");
+  if (blocked) return blocked;
   const { groups, sources, business } = (await req.json()) as { groups: GroupIn[]; sources: string[]; business?: string };
   const system = `You are a meticulous small-business bookkeeper building a P&L.
 Allowed categories (use exactly): ${JSON.stringify(CATEGORY_NAMES)}.
