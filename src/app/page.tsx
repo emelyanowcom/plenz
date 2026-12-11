@@ -52,7 +52,7 @@ function heuristicMapping(headers: string[], fileName: string): Mapping {
     source_kind: /stripe|square|paypal|shopify/i.test(fileName) ? "processor" : "bank",
     source_name: fileName.replace(/\.[^.]+$/, ""),
     date_col: find(/date|created|posted/i) || headers[0],
-    description_col: find(/desc|detail|memo|name|payee/i),
+    description_col: find(/^desc/i) || find(/desc|memo|payee|name|detail/i),
     amount_col: find(/^amount$|gross|amount|total/i) || headers[1],
     fee_col: find(/fee/i),
     invert_sign: false,
@@ -85,12 +85,17 @@ export default function Home() {
   const addLog = (s: string) => setLog((l) => [...l.slice(-40), s]);
 
   const loadAll = useCallback(async () => {
-    const [t, r, q] = await Promise.all([
-      supabase.from("transactions").select("*").order("txn_date").limit(5000),
+    const all: Txn[] = [];
+    for (let from = 0; ; from += 1000) {
+      const { data } = await supabase.from("transactions").select("*").order("txn_date").order("id").range(from, from + 999);
+      all.push(...((data as Txn[]) || []));
+      if (!data || data.length < 1000) break;
+    }
+    const [r, q] = await Promise.all([
       supabase.from("rules").select("*").order("created_at", { ascending: false }),
       supabase.from("questions").select("*").eq("status", "open").order("total"),
     ]);
-    setTxns((t.data as Txn[]) || []);
+    setTxns(all);
     setRules((r.data as Rule[]) || []);
     setQuestions((q.data as Question[]) || []);
   }, []);
