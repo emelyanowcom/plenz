@@ -16,3 +16,5 @@ Drop in a bank statement CSV, a Stripe export, a Square sales summary or any spr
 - LLM via OpenRouter (`OPENROUTER_API_KEY`, `OPENROUTER_MODEL`)
 
 Try the demo coffee shop data (Chase + Stripe + Square, Sep–Nov) from the home page.
+
+**Live:** https://spbsaustin.vercel.app
